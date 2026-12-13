@@ -18,10 +18,10 @@ let sequence=0
 /**
  * Create the immutable Spoiler v2 definition with transient disclosure state.
  * @param {{injectStyles?: boolean, css?: string}} [config]
- * @returns {import('../../plugin-kit/types').BlockPluginDefinition<{label:string,content:string}>}
+ * @returns {import('@shelamkoff/rector-model/plugin-kit/types').BlockPluginDefinition<{label:string,content:string}>}
  */
 export function createSpoilerPlugin(config = {}) {
-  /** @type {import('../../plugin-kit/types').BlockCapabilities<{label:string,content:string}>} */
+  /** @type {import('@shelamkoff/rector-model/plugin-kit/types').BlockCapabilities<{label:string,content:string}>} */
   const capabilities=Object.freeze({
     selectionSlice:createTextSelectionSlice(spoilerDataSchema),
     formatting:Object.freeze({inlineTools:true}),
@@ -31,7 +31,7 @@ export function createSpoilerPlugin(config = {}) {
         return {label:mergeRichText(target.label,source.label,context),content:mergeRichText(target.content,source.content,context)}
       },
     }),
-    shortcuts:Object.freeze(/** @type {import('../../plugin-kit/types').ShortcutCapability<any>} */ ({
+    shortcuts:Object.freeze(/** @type {import('@shelamkoff/rector-model/plugin-kit/types').ShortcutCapability<any>} */ ({
       handle(input){
         if(input.fieldKey==='label'&&input.key==='Enter'&&!input.shiftKey){
           return {kind:'focus',target:{fieldKey:'content',offset:'start'}}
