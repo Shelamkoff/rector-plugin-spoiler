@@ -103,6 +103,8 @@ export function createSpoilerPlugin(config = {}) {
           const content=document.createElement('div')
           content.className='oe-spoiler__content'
           content.id=`oe-spoiler-content-${++sequence}`
+          label.id=`oe-spoiler-label-${sequence}`
+          toggle.setAttribute('aria-describedby',label.id)
           content.dataset.placeholder=runtimeContext.t('contentPlaceholder','Hidden content...')
           if(initial.content)setSanitizedHtml(content,initial.content)
           toggle.setAttribute('aria-controls',content.id)
