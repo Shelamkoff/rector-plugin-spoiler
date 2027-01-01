@@ -1,15 +1,13 @@
-import { isRichTextEmpty } from '@shelamkoff/rector-model/shared/richTextEmpty.js'
 // @ts-check
-import { definitionStyles } from '../shared/definitionStyles.js'
-import {
-  READ_ONLY_INTERACTIVE_ATTRIBUTE,
-  setSanitizedHtml,
-} from '@shelamkoff/rector-model/plugin-kit/index.js'
+import { createPairedTextCapabilities } from '@shelamkoff/rector-model/plugins/shared/textClipboardSlice.js'
+import { definitionStyles } from '@shelamkoff/rector-model/plugins/shared/definitionStyles.js'
+import { READ_ONLY_INTERACTIVE_ATTRIBUTE } from '@shelamkoff/rector-model/plugin-kit/index.js'
+import { createRichTextFields } from '@shelamkoff/rector-model/plugins/shared/richTextFields.js'
 import { setTrustedHtml } from '@shelamkoff/rector-model/shared/sanitize/sanitizeHtml.js'
 import { spoilerDataSchema } from '@shelamkoff/rector-model/shared/blockSchemas/spoiler.js'
-import { acceptsTextPayload, richTextFromPayload } from '@shelamkoff/rector-model/plugins/shared/textConversion.js'
-import { createTextSelectionSlice } from '../shared/textSelectionSlice.js'
-import { mergeRichText } from '../shared/mergeRichText.js'
+import { createPairedTextConversion } from '@shelamkoff/rector-model/plugins/shared/textConversion.js'
+import { createTextSelectionSlice } from '@shelamkoff/rector-model/plugins/shared/textSelectionSlice.js'
+import { mergeRichText } from '@shelamkoff/rector-model/plugins/shared/mergeRichText.js'
 
 const editorStyles=new URL('./spoiler.css?no-inline', import.meta.url).href
 const ICON='<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.585 10.587a2 2 0 0 0 2.829 2.828"/><path d="M16.681 16.673a8.717 8.717 0 0 1-4.681 1.327c-3.6 0-6.6-2-9-6 1.272-2.12 2.712-3.678 4.32-4.674m2.86-1.146a9.055 9.055 0 0 1 1.82-.18c3.6 0 6.6 2 9 6-.666 1.11-1.379 2.067-2.138 2.87"/><path d="M3 3l18 18"/></svg>'
@@ -25,7 +23,7 @@ export function createSpoilerPlugin(config = {}) {
   const capabilities=Object.freeze({
     selectionSlice:createTextSelectionSlice(spoilerDataSchema),
     formatting:Object.freeze({inlineTools:true}),
-    empty:Object.freeze({isEmpty:(data,context)=>isRichTextEmpty(data.label,context)&&isRichTextEmpty(data.content,context)}),
+    ...createPairedTextCapabilities('Spoiler','label','content'),
     merge:Object.freeze({
       merge(target,source,context){
         return {label:mergeRichText(target.label,source.label,context),content:mergeRichText(target.content,source.content,context)}
@@ -40,36 +38,7 @@ export function createSpoilerPlugin(config = {}) {
         return null
       },
     })),
-    conversion:Object.freeze({
-      selectionMode:'single',
-      export(data){
-        return {kind:'rich-text',data:{text:[data.label,data.content].filter(Boolean).join('<br>')}}
-      },
-      canImport(payload){
-        return acceptsTextPayload(payload)
-      },
-      import(payload){
-        return {label:'',content:richTextFromPayload(payload)}
-      },
-    }),
-    clipboard:Object.freeze({
-      slice(data,context){
-        const label=context.field('label')
-        const content=context.field('content')
-        if(!label&&!content)throw new Error('Spoiler clipboard selection does not intersect a field')
-        const selected={label:label?.selected??'',content:content?.selected??''}
-        const remaining={
-          label:label?label.before+label.after:data.label,
-          content:content?content.before+content.after:data.content,
-        }
-        return {
-          parts:[{kind:/** @type {'local-block'} */ ('local-block'),data:selected}],
-          remaining:isRichTextEmpty(remaining.label,context)&&isRichTextEmpty(remaining.content,context)
-            ?null:remaining,
-          focus:null,
-        }
-      },
-    }),
+    conversion:createPairedTextConversion('label','content',text=>({label:'',content:text})),
 
   })
   return Object.freeze({
@@ -90,7 +59,6 @@ export function createSpoilerPlugin(config = {}) {
           const label=document.createElement('div')
           label.className='oe-spoiler__label'
           label.dataset.placeholder=runtimeContext.t('labelPlaceholder','Spoiler label...')
-          if(initial.label)setSanitizedHtml(label,initial.label)
           const toggle=document.createElement('button')
           toggle.type='button'
           toggle.className='oe-spoiler__toggle'
@@ -106,10 +74,10 @@ export function createSpoilerPlugin(config = {}) {
           label.id=`oe-spoiler-label-${sequence}`
           toggle.setAttribute('aria-describedby',label.id)
           content.dataset.placeholder=runtimeContext.t('contentPlaceholder','Hidden content...')
-          if(initial.content)setSanitizedHtml(content,initial.content)
           toggle.setAttribute('aria-controls',content.id)
           wrapper.append(header,content)
 
+          const fields = createRichTextFields({ label, content }, initial)
           let readOnly=context.isReadOnly()
           let open=!readOnly
           let instanceDestroyed=false
@@ -122,8 +90,7 @@ export function createSpoilerPlugin(config = {}) {
           }
           const applyReadOnly=value=>{
             readOnly=value
-            label.contentEditable=value?'false':'true'
-            content.contentEditable=value?'false':'true'
+            fields.setReadOnly(value)
             projectOpen(!value)
           }
 
@@ -137,16 +104,12 @@ export function createSpoilerPlugin(config = {}) {
 
           return {
             element:wrapper,
-            read:()=>({label:label.innerHTML.trim(),content:content.innerHTML.trim()}),
-            update(next,previousCanonical){
+            read:fields.read,
+            editableFields:fields.editableFields,
+            update(next,previous){
               if(instanceDestroyed)return
-              if(previousCanonical?.label!==next.label&&label.innerHTML!==next.label)setSanitizedHtml(label,next.label)
-              if(previousCanonical?.content!==next.content&&content.innerHTML!==next.content)setSanitizedHtml(content,next.content)
+              fields.update(next,previous)
             },
-            editableFields:()=>Object.freeze([
-              Object.freeze({key:'label',element:label,mode:/** @type {'rich-text'} */('rich-text')}),
-              Object.freeze({key:'content',element:content,mode:/** @type {'rich-text'} */('rich-text')}),
-            ]),
             setReadOnly:applyReadOnly,
             focus(target){
               if(instanceDestroyed||readOnly)return
